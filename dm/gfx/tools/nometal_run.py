@@ -583,6 +583,14 @@ if __name__ == '__main__':
                                                 if t else 'NOT used, so the libraries hold source and the phone compiles them'))
         sys.exit(0)
     subprocess.run = run
+    # Upstream's dmsh_pch.spawn_run (2026-12, every metal/metallib/spirv-cross/xlate call in dmsh_build, ios_metal and dmsh_pch)
+    # starts its children with subprocess.Popen, so replacing subprocess.run no longer reached them: the first metal-header
+    # call ran "xcrun" on Windows (FileNotFoundError). Route it through the same answers; anything not recognized still runs.
+    try:
+        import dmsh_pch
+        dmsh_pch.spawn_run = lambda args, *a, **k: run(args, *a, **k)
+    except ImportError:
+        pass
     # 补丁与工具**互不影响**，两条路都打（2026-11-08 修；此前是有工具就跳过，上游的 cut 于是拿到一个没编出来的库，
     # 248 个侧库全失败）。区别只在主库那个文件里放什么：编得过放 metallib，编不过放源码，没工具一律源码。
     # The patch and the tools are independent -- it is applied on either route (2026-11-08: skipping it when the tools were
