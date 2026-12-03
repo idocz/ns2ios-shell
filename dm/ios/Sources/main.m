@@ -316,23 +316,22 @@ static void env_file_read(NSString *path, NSMutableArray *from_file) {
     }
 }
 
-static NSString *program_env(void);
-static int boot_env(void) {
+static bool boot_switches(NSString *doc, NSString *res) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
-    NSString *res = NSBundle.mainBundle.resourcePath;
-    for (NSString *d in @[@"save", @"temp", @"cheats"]) [fm createDirectoryAtPath:[doc stringByAppendingPathComponent:d] withIntermediateDirectories:YES attributes:nil error:nil];
-    // Keep game files and scratch data out of device backups (Documents is backed up by default; a RomFS placed there is many GB). Saves, logs and the pipeline list stay in the backup
-    // ns2ios/games/ is the several-games layout's data (a RomFS image per game): out, like romfs/ above. ns2ios/saves/ stays in, as save/ does.
-    // save-backups (upstream): local copies of the saves, APFS-cloned, which a backup would upload undeduplicated.
-    for (NSString *d in [@[@"romfs", @"aoc", @"temp", @"ns2ios/games", @"save-backups"] arrayByAddingObjectsFromArray:[romfs_document_images(doc) valueForKey:@"lastPathComponent"]]) {
-        NSURL *u = [NSURL fileURLWithPath:[doc stringByAppendingPathComponent:d]]; NSError *e = nil;
-        if ([fm fileExistsAtPath:u.path] && ![u setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&e]) fprintf(stderr, "boot: %s could not be excluded from backup: %s\n", d.UTF8String, e.localizedDescription.UTF8String);
+    // A code variant's settings and RomFS overlay travel with its embedded executable. Load them together before the launcher or the host starts.
+    NSString *variant = [res stringByAppendingPathComponent:@"dm/variant"];
+    NSString *variantEnv = [variant stringByAppendingPathComponent:@"env.txt"];
+    NSString *variantRom = [variant stringByAppendingPathComponent:@"romfs"];
+    NSString *variantText = nil;
+    if ([fm fileExistsAtPath:variant]) {
+        variantText = [NSString stringWithContentsOfFile:variantEnv encoding:NSUTF8StringEncoding error:nil];
+        BOOL directory = NO;
+        if (!variantText.length || ![fm fileExistsAtPath:variantRom isDirectory:&directory] || !directory) {
+            snprintf(g_boot_message, sizeof g_boot_message, "This app's game variant is missing its settings or game data. Rebuild the app.");
+            fprintf(stderr, "[RED] boot: %s\n", g_boot_message);
+            return false;
+        }
     }
-    // Log: the host only writes to stderr; redirect it to Documents/log.txt (the previous one is kept as log.prev.txt), retrieve it from the Files app when something goes wrong
-    NSString *log = [doc stringByAppendingPathComponent:@"log.txt"], *prev = [doc stringByAppendingPathComponent:@"log.prev.txt"];
-    [fm removeItemAtPath:prev error:nil]; [fm moveItemAtPath:log toPath:prev error:nil];
-    if (freopen(log.fileSystemRepresentation, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
     // Environment switch files (for on-device diagnostics: a sideloaded app cannot be given environment variables from outside): one KEY=VALUE per line, # starts a comment; Documents/env.txt takes precedence over dm/env.txt in the bundle (put there by build_ipa.sh's DM_ENV_FILE)
     NSMutableArray<NSString *> *from_file = [NSMutableArray array], *from_launch = [NSMutableArray array];
     for (char **e = environ; *e; e++) {   // set at launch (Xcode, devicectl): before the env files, and the launcher keeps them
@@ -357,10 +356,54 @@ static int boot_env(void) {
       if (fw) dm_env = [[fw stringByAppendingPathComponent:@"dm"] stringByAppendingPathComponent:@"env.txt"]; }
 #endif
     if (!dm_env) dm_env = [[res stringByAppendingPathComponent:@"dm"] stringByAppendingPathComponent:@"env.txt"];
-    for (NSString *ef in @[[doc stringByAppendingPathComponent:@"env.txt"], dm_env]) env_file_read(ef, from_file);
+    for (NSString *ef in @[variantEnv, [doc stringByAppendingPathComponent:@"env.txt"], dm_env]) {
+        BOOL required = [ef isEqualToString:variantEnv];
+        NSString *txt = required ? variantText : [NSString stringWithContentsOfFile:ef encoding:NSUTF8StringEncoding error:nil];
+        for (NSString *raw in [txt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+            NSString *ln = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]; NSRange eq = [ln rangeOfString:@"="];
+            if (!ln.length || [ln hasPrefix:@"#"] || eq.location == NSNotFound || !eq.location) continue;
+            NSString *k = [ln substringToIndex:eq.location], *v = [ln substringFromIndex:eq.location + 1];
+#if DM_PLAYER_BUILD
+            if (!required && (dm_player_diagnostic_key(k.UTF8String) || [launcher_keys containsObject:k] ||
+                ([launcher_keys containsObject:@"DM_METAL_HUD"] && [k isEqualToString:@"MTL_HUD_ENABLED"]))) continue;
+#endif
+            if (required || !getenv(k.UTF8String)) {
+                setenv(k.UTF8String, v.UTF8String, required);
+                [from_file addObject:k];
+                fprintf(stderr, "boot: env %s=%s (%s)\n", k.UTF8String, v.UTF8String, required ? "variant/env.txt" : ef.lastPathComponent.UTF8String);
+            }
+        }
+    }
+    if (variantText) {
+        const char *extra = getenv("DM_ROMFS_OVERLAY");
+        if (extra && *extra) variantRom = [variantRom stringByAppendingFormat:@":%s", extra];
+        setenv("DM_ROMFS_OVERLAY", variantRom.fileSystemRepresentation, 1);
+        fprintf(stderr, "boot: embedded code variant's RomFS overlay is active\n");
+    }
     setenv("DM_ENV_FILE_KEYS", [from_file componentsJoinedByString:@" "].UTF8String, 1);   // the launcher keeps what an env file set (LauncherSettings.swift)
     setenv("DM_ENV_LAUNCH_KEYS", [from_launch componentsJoinedByString:@" "].UTF8String, 1);   // and what the launch environment set (docs/frontends.md, Saved choices)
-    dm_session_events_init(doc.fileSystemRepresentation, NULL, 1);   // before program_env so missing/invalid RomFS writes boot_failed (relative paths under Documents)
+    return true;
+}
+
+static NSString *program_env(void);
+static int boot_env(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+    NSString *res = NSBundle.mainBundle.resourcePath;
+    for (NSString *d in @[@"save", @"temp", @"cheats"]) [fm createDirectoryAtPath:[doc stringByAppendingPathComponent:d] withIntermediateDirectories:YES attributes:nil error:nil];
+    // Keep game files, scratch data and local save-backups out of device backups (Documents is backed up by default; a RomFS is many GB and APFS clones inside save-backups upload un-deduplicated). Live saves, logs and the pipeline list stay in the backup
+    // ns2ios/games/ is the several-games layout's data (a RomFS image per game): out, like romfs/ above. ns2ios/saves/ stays in, as save/ does.
+    for (NSString *d in [@[@"romfs", @"aoc", @"temp", @"ns2ios/games", @"save-backups"] arrayByAddingObjectsFromArray:[romfs_document_images(doc) valueForKey:@"lastPathComponent"]]) {
+        NSURL *u = [NSURL fileURLWithPath:[doc stringByAppendingPathComponent:d]]; NSError *e = nil;
+        if ([fm fileExistsAtPath:u.path] && ![u setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&e]) fprintf(stderr, "boot: %s could not be excluded from backup: %s\n", d.UTF8String, e.localizedDescription.UTF8String);
+    }
+    // Log: the host only writes to stderr; redirect it to Documents/log.txt (the previous one is kept as log.prev.txt), retrieve it from the Files app when something goes wrong
+    NSString *log = [doc stringByAppendingPathComponent:@"log.txt"], *prev = [doc stringByAppendingPathComponent:@"log.prev.txt"];
+    [fm removeItemAtPath:prev error:nil]; [fm moveItemAtPath:log toPath:prev error:nil];
+    if (freopen(log.fileSystemRepresentation, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
+    bool switches_ok = boot_switches(doc, res);
+    dm_session_events_init(doc.fileSystemRepresentation, NULL, 1);   // before program_env so a missing variant or RomFS writes boot_failed
+    if (!switches_ok) { dm_session_events_end_boot_failed(); return 0; }
     front_hud_env();   // DM_METAL_HUD from the launch environment or an env file
     // On the M4 iPad Air, setting MTL_HUD_ENABLED at Play was too late. Apply the saved choice before UIApplicationMain (GitHub issue #840).
     const char *ignore_saved = getenv("DM_SAVED_CHOICES");
@@ -394,6 +437,7 @@ static int boot_env(void) {
         for (NSString *d in @[@"save", @"temp", @"ns2ios"])
             [fm createDirectoryAtPath:[doc stringByAppendingPathComponent:d] withIntermediateDirectories:YES attributes:nil error:nil];
         setenv("DM_TEMP", [doc stringByAppendingPathComponent:@"temp"].fileSystemRepresentation, 0);
+        setenv("DM_SDCARD", [doc stringByAppendingPathComponent:@"sdmc"].fileSystemRepresentation, 0);   // the SD card (hle_fs.c MountSdCard): one for the app, as a console has one
         setenv("DM_CHEATS_DEFER", "1", 1);   // the cheat load waits for Play, as in the one-game package
         setenv("DM_CHEATS_PANEL", "1", 1);
         setenv("DM_GUEST_FILE_DIR", NSTemporaryDirectory().fileSystemRepresentation, 0);
@@ -421,6 +465,7 @@ static int boot_env(void) {
     // Atmosphère always runs: with no menu to turn one off, a file whose master breaks the game would be unusable.
     setenv("DM_CHEATS_PANEL", "1", 1);
     setenv("DM_ALBUM_DIR", [doc stringByAppendingPathComponent:@"album"].fileSystemRepresentation, 0);   // local album screenshots (hle_album.c), visible in Files; created lazily on first save
+    setenv("DM_SDCARD", [doc stringByAppendingPathComponent:@"sdmc"].fileSystemRepresentation, 0);   // SD card (hle_fs.c MountSdCard), visible in Files; created lazily on first mount
     setenv("DM_SYSTEM_DIR", [doc stringByAppendingPathComponent:@"system"].fileSystemRepresentation, 0);
     setenv("DM_GUEST_FILE_DIR", NSTemporaryDirectory().fileSystemRepresentation, 0);   // DM_GUEST_FILE (hle_svc.c) keeps the guest's memory in files there
     setenv("DM_FONT_DIR", [[res stringByAppendingPathComponent:@"dm"] stringByAppendingPathComponent:@"font"].fileSystemRepresentation, 0);   // Shared-font stand-ins (standard.ttf / nintendo_ext.ttf): iOS lacks the macOS font path

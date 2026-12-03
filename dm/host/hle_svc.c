@@ -344,8 +344,11 @@ static void mem_init_once(void) {
     g_mem_stack = env_u64("DM_MEM_STACK",   DM_GAME_MEM_STACK);
     (void)app_pool(); (void)mem_used();
     size_t pg = (size_t)getpagesize();
+    // The alias base alignment too (DM_MEM_ALIAS_ALIGN, the profile's mem_alias_align): the shell compiles the placeholder's 0
+    size_t alignment = (size_t)env_u64("DM_MEM_ALIAS_ALIGN", DM_GAME_MEM_ALIAS_ALIGN);
     if (RESERVE < 0x10000000 || g_mem_alias > RESERVE - 0x10000000 ||
         g_mem_stack > RESERVE - 0x10000000 - g_mem_alias ||
+        (alignment && ((alignment & (alignment - 1)) || (alignment & (pg - 1)))) ||
         ((RESERVE | g_mem_alias | g_mem_stack) & (pg - 1)))
         die("guest address-space profile has invalid native boundaries");
     // The alias region is the console's on the Mac (64 GB for Switch 1, 128 GB for Switch 2; or the profile's, when larger): games lay their regions out for that much, and what the
@@ -357,14 +360,27 @@ static void mem_init_once(void) {
     size_t alias = g_mem_alias ? (size_t)g_mem_alias : dm_alias_size_for(dm_sdk_ounce());
     const char *as = getenv("DM_ALIAS_SIZE");
     if (as && *as) { alias = (size_t)strtoull(as, NULL, 0); if (alias < 0x10000000 || (alias & (pg - 1))) die("DM_ALIAS_SIZE %s: at least 256 MB, in whole host pages", as); }
-    g_reserve = (size_t)RESERVE - (size_t)g_mem_alias + alias;
-    g_as = mmap(NULL, g_reserve, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    size_t alias_offset = (size_t)RESERVE - (size_t)g_mem_alias;
+    size_t padding = alignment ? alignment - pg : 0;
+    if (alias_offset > SIZE_MAX - padding || alias > SIZE_MAX - alias_offset - padding)
+        die("guest address-space reservation is too large");
+    g_reserve = alias_offset + alias;
+    g_as = mmap(NULL, g_reserve + padding, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (g_as == MAP_FAILED) {
 #if TARGET_OS_IPHONE
         if (g_reserve > ((size_t)6 << 30))
             die("reserve guest AS (%.2f GiB, errno %d): on iOS reservations over 6 GiB require com.apple.developer.kernel.increased-memory-limit (up to 64 GiB on tested iOS 27.2 devices) or com.apple.developer.kernel.extended-virtual-addressing", g_reserve / 1073741824.0, errno);
 #endif
         die("reserve guest AS (%.2f GiB, errno %d)", g_reserve / 1073741824.0, errno);
+    }
+    if (padding) {
+        // Keep the heap and stack sizes while choosing the guest alias region's base alignment.
+        size_t before = -(uintptr_t)(g_as + alias_offset) & (alignment - 1);
+        size_t after = padding - before;
+        if ((before && munmap(g_as, before)) ||
+            (after && munmap(g_as + before + g_reserve, after)))
+            die("trim aligned guest address-space reservation (errno %d)", errno);
+        g_as += before;
     }
     guest_file_init();
     // Fixed partition (all inside the reserved block): 256 MB in front, the heap, the stacks, then the alias region. Mario: a heap region of 1.625 GB, stack 256 MB, alias 2.875 GB.
@@ -1467,7 +1483,8 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
     case 0x29: {  // GetInfo(out*, id, handle, subid) → x1 = value
         uint32_t id = (uint32_t)regs[1]; uint64_t v = 0;
         switch (id) {
-        case I_CoreMask: v = 7; break;
+        // The application has cores 0–5 on Switch 2 and 0–2 on Switch (the NPDM thread capabilities).
+        case I_CoreMask: v = dm_sdk_ounce() ? 0x3f : 0x7; break;
         case I_PriorityMask: v = 0; break;
         case I_AliasAddr: v = (uint64_t)g_alias; break;   case I_AliasSize: v = g_alias_cap; break;
         case I_HeapAddr:  v = (uint64_t)g_heap;  break;   case I_HeapSize:  v = g_heap_cap;  break;

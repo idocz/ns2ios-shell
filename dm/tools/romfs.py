@@ -105,6 +105,9 @@ _scan_descriptors: ContextVar[dict[str, tuple[tuple[int, int, int, int], int]] |
 @contextmanager
 def reuse_descriptors(roots):
     """Keep one backing descriptor per RomFS image for a scan. Each reader still owns a duplicate for pread and bounded mmap."""
+    if not hasattr(_os, 'pread'):
+        yield
+        return
     with ExitStack() as stack:
         descriptors = {}
         for path in dict.fromkeys(map(_os.path.abspath, roots)):
@@ -119,14 +122,11 @@ def reuse_descriptors(roots):
 
 
 def _resolve(path):
-    # One separator before splitting: on Windows abspath() returns backslashes, split('/') then yields a single part, no part
-    # ends in .img, and every read of a RomFS image falls back to the file system and fails (E:\...\RomFS.img\AS, shader_split's
-    # cra_jobs, 2026-11-05). The Mac never sees it. The rest of this module joins with '/', so this is the only place.
-    p = _os.path.abspath(_os.fsdecode(path)).replace('\\', '/')
-    parts = p.split('/')
+    p = _os.path.abspath(_os.fsdecode(path))
+    parts = (p.replace(_os.sep, '/') if _os.sep != '/' else p).split('/')
     for i, part in enumerate(parts):
         if not part.endswith('.img'): continue
-        image = '/'.join(parts[:i + 1])
+        image = _os.sep.join(parts[:i + 1])
         try: st = _os.stat(image)
         except OSError: continue
         if not _stat.S_ISREG(st.st_mode): continue
@@ -143,26 +143,14 @@ def source(extraction):
 _fd_ranges = {}
 
 
-def _pread(fd, size, offset):
-    """os.pread, which Windows does not have: seek then read on that file's own descriptor.
-
-    Each _File opens its own descriptor and reads sequentially, so the seek is not shared with another reader. Without this a
-    RomFS image opened fine and every read of a file inside it raised AttributeError (Windows, 2026-11-05); the Mac has pread."""
-    try:
-        return _os.pread(fd, size, offset)
-    except AttributeError:
-        _os.lseek(fd, offset, _os.SEEK_SET)
-        return _os.read(fd, size)
-
-
 class _File(io.RawIOBase):
     def __init__(self, image, k):
-        # O_BINARY: Windows opens a descriptor in text mode without it, and then a byte 0x1A (^Z) inside game data ends the
-        # read -- a 208 MB file came back as 592 bytes and the whole RomFS summed to 253 KB, silently (2026-11-05). POSIX has
-        # no such flag, so this is a no-op on a Mac.
         descriptors = _scan_descriptors.get()
         backing = descriptors.get(image.path) if descriptors is not None else None
-        self.fd = _os.dup(backing[1]) if backing is not None and backing[0] == _identity(image.stat) else _os.open(image.path, _os.O_RDONLY | getattr(_os, 'O_BINARY', 0))
+        if hasattr(_os, 'pread') and backing is not None and backing[0] == _identity(image.stat):
+            self.fd = _os.dup(backing[1])
+        else:
+            self.fd = _os.open(image.path, _os.O_RDONLY | getattr(_os, 'O_BINARY', 0))
         self.start, self.length = image.entry(k)[:2]
         self.pos = 0
         _fd_ranges[self.fd] = (self.start, self.length)
@@ -174,9 +162,23 @@ class _File(io.RawIOBase):
         pos = offset + (self.pos if whence == 1 else self.length if whence == 2 else 0)
         if whence not in (0, 1, 2) or pos < 0: raise ValueError('invalid seek')
         self.pos = pos; return pos
+    def _read_at(self, size):
+        if hasattr(_os, 'pread'): return _os.pread(self.fd, size, self.start + self.pos)
+        _os.lseek(self.fd, self.start + self.pos, _os.SEEK_SET)
+        return _os.read(self.fd, size)
+    def read(self, size=-1):
+        self._checkClosed()
+        rem = max(0, self.length - self.pos)
+        n = rem if size is None or size < 0 else min(size, rem)
+        if not n: return b''
+        data = self._read_at(n)
+        self.pos += len(data)
+        return data
     def readinto(self, buffer):
+        self._checkClosed()
         size = min(len(buffer), max(0, self.length - self.pos))
-        data = _pread(self.fd, size, self.start + self.pos)
+        if not size: return 0
+        data = self._read_at(size)
         buffer[:len(data)] = data; self.pos += len(data)
         return len(data)
     def close(self):
@@ -199,7 +201,7 @@ else:
         raw = _File(image, k)
         if buffering == 0 and 'b' in mode: return raw
         if buffering < 0:
-            # One buffer costs one _pread, and Windows has no pread: it is a seek and a read, about 15 us, so an 8 KiB
+            # One buffer costs one positioned read (_File._read_at), and Windows has no pread: it is a seek and a read, about 15 us, so an 8 KiB
             # buffer read a 26 KiB file in four of them. This tree is 28,669 shaders read whole, and a benchmark over
             # files of 2-96 KiB in a game's image (2026-11-09) went 119 -> 222 MiB/s with the buffer sized to the file.
             # Capped: a 4-byte magic probe still asks for 8 KiB, and a 900 MB file does not take a gigabyte of buffer.
@@ -260,35 +262,20 @@ def scandir(path):
 
 
 def walk(top, topdown=True, onerror=None, followlinks=False):
-    resolved = _resolve(top)
-    if not resolved:
+    if not _resolve(top):
         yield from _os.walk(top, topdown=topdown, onerror=onerror, followlinks=followlinks); return
-    # An image's index already says which entry is a folder, and which children a folder has. Walking used to ask stat() for
-    # that once per entry: each call resolved the whole path again, so one scan of a 306,910-entry image (a packer's Oodle
-    # check, upstream's profile_guess) spent 154 s of 214 s inside this function, 2.46 M finds and 49 s of nt.stat included
-    # (2026-11-09). The children come out of the index now; nothing below the top is resolved a second time.
-    image = resolved[0]
-    def children_of(path, k):
-        a, b, _, _, is_file, _ = image.entry(k)
-        if is_file: raise NotADirectoryError(str(path))
-        dirs, files = [], []
-        for j in range(a, a + b):
-            name = _os.fsdecode(image.name(j))
-            (files if image.entry(j)[4] else dirs).append((name, j))
-        return dirs, files
-    def visit(path, k):
+    def visit(path):
         try:
-            dirs, files = children_of(path, k)
+            dirs, files = [], []
+            with scandir(path) as entries:
+                for e in entries: (dirs if e.is_dir() else files).append(e.name)
         except OSError as error:
             if onerror: onerror(error)
             return
-        if topdown: yield str(path), [n for n, _ in dirs], [n for n, _ in files]
-        for name, j in dirs: yield from visit(_os.path.join(path, name), j)
-        if not topdown: yield str(path), [n for n, _ in dirs], [n for n, _ in files]
-    try:
-        yield from visit(top, image.find(resolved[1]))
-    except OSError as error:
-        if onerror: onerror(error)
+        if topdown: yield str(path), dirs, files
+        for name in dirs: yield from visit(_os.path.join(path, name))
+        if not topdown: yield str(path), dirs, files
+    yield from visit(top)
 
 
 class Path(type(_Path())):

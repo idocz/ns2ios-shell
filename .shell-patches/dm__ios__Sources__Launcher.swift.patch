@@ -1,15 +1,21 @@
 diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
 --- a/dm/ios/Sources/Launcher.swift
 +++ b/dm/ios/Sources/Launcher.swift
-@@ -152,6 +152,7 @@
+@@ -199,6 +199,13 @@
+                         if PrewarmUpload.available { PrewarmUploadRow() }
                      }
                  }
-             }
-+            CheatsSection()
-             Section {
-                 Button("Reset to tested defaults") { m.reset() }
-                     .disabled(!m.changed)
-@@ -249,6 +250,17 @@
++                // This fork's Cheats section (CheatsView.swift): a Section of its own, so it gets a box's shape here rather than Box's row dividers.
++                // Its text is white (it was written for the library's photo page), so the box is a dark one in either appearance.
++                VStack(alignment: .leading, spacing: 8) { CheatsSection() }
++                    .padding(.horizontal, 10).padding(.vertical, 8)
++                    .frame(maxWidth: .infinity, alignment: .leading)
++                    .background(Color(white: 0.2), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
++                    .environment(\.colorScheme, .dark)
+                 Box(inset: false) {
+                     AdvancedNavRow(changed: advancedChangedCount, open: openAdvanced)
+                 }
+@@ -307,6 +314,17 @@
      }
  }
  
@@ -27,7 +33,7 @@ diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
  // Shows the launcher over the root view controller and calls done once the settings are in the environment; false (done is not called) when there is no launcher
  @_cdecl("dm_show_launcher")
  public func dmShowLauncher(_ viewController: UnsafeMutableRawPointer, _ done: @convention(c) () -> Void) -> Bool {
-@@ -256,7 +268,7 @@
+@@ -314,7 +332,7 @@
      let dir = getenv("DM_APP_DM").map { URL(fileURLWithPath: String(cString: $0)) } ?? Bundle.main.resourceURL?.appendingPathComponent("dm")
      guard let url = dir?.appendingPathComponent("launcher.json"), let data = try? Data(contentsOf: url) else { return false }
      guard let file = try? JSONDecoder().decode(SettingsFile.self, from: data), !file.settings.isEmpty else { fputs("[RED] launcher: dm/launcher.json cannot be read; starting the game\n", stderr); return false }
@@ -36,11 +42,11 @@ diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
      gameMenuModel = model   // the in-game menu shows and saves the same choices (GameMenu.swift)
      if ProcessInfo.processInfo.environment["DM_LAUNCHER"] == "0" { fputs("launcher: off (DM_LAUNCHER=0)\n", stderr); model.apply(persist: false); return false }
      let parent = Unmanaged<UIViewController>.fromOpaque(viewController).takeUnretainedValue()
-@@ -265,6 +277,7 @@
+@@ -322,6 +340,7 @@
+     let view = LauncherView(m: model) {
          guard let h = host else { return }
-         host = nil
          model.apply()
 +        CheatsSection.applySaved()   // the section can sit below the fold: what it saves is put in place here, not on appear
+         LanPlay.finish()
+         host = nil
          h.dismiss(animated: false) { done() }
-     }
-     let h = DmHostingController(rootView: view)

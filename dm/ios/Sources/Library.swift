@@ -957,6 +957,14 @@ private struct PressScaleStyle: ButtonStyle {
 
 // MARK: - One game: art and Play on the left, everything else scrolling on the right
 
+/// One setting on the game page: upstream's launcher row (SettingLine), observed here because this page keeps the model in @State
+/// rather than observing it, and SettingLine takes its value when it is made. Dark, because the page sits on the game's art.
+private struct LibrarySettingRow: View {
+    let s: Setting
+    @ObservedObject var m: LauncherModel
+    var body: some View { SettingLine(s, m).environment(\.colorScheme, .dark) }
+}
+
 private struct GameDetail: View {
     @ObservedObject var model: LibraryModel
     let game: LibraryGame
@@ -1099,7 +1107,7 @@ private struct GameDetail: View {
                                 }
                                 .padding(.top, 10).padding(.bottom, 2)
                                 ForEach(rows) { row in
-                                    SettingRow(s: row, m: m).padding(.vertical, 2)
+                                    LibrarySettingRow(s: row, m: m).padding(.vertical, 2)
                                     Divider().overlay(Color.white.opacity(0.12))
                                 }
                             }

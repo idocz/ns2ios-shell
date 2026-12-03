@@ -1,7 +1,7 @@
 diff --git a/dm/gfx/vk/hle_vk.m b/dm/gfx/vk/hle_vk.m
 --- a/dm/gfx/vk/hle_vk.m
 +++ b/dm/gfx/vk/hle_vk.m
-@@ -206,6 +206,8 @@
+@@ -205,6 +205,8 @@
  static int is_arg(char k) { return k && strchr("UBTS", k); }
  static shinfo *g_sh; static int g_nsh;
  static id<MTLLibrary> g_lib;
@@ -10,7 +10,7 @@ diff --git a/dm/gfx/vk/hle_vk.m b/dm/gfx/vk/hle_vk.m
  static int sh_cmp(const void *a, const void *b) { return memcmp(((const shinfo *)a)->key, ((const shinfo *)b)->key, 16); }
  static int sh_number(const char **p, unsigned *out) {
      if (**p < '0' || **p > '9') return 0;
-@@ -285,11 +287,48 @@
+@@ -286,11 +288,48 @@
      if (!f) { LOG("[vk] [RED] cannot open %s (run dm/gfx/tools/vk_shaders.py first)", p); return; }
      sh_read_table(f); fclose(f);
      snprintf(p, sizeof p, "%s/vk/vk_shaders.metallib", d);
@@ -62,7 +62,7 @@ diff --git a/dm/gfx/vk/hle_vk.m b/dm/gfx/vk/hle_vk.m
  
  static id<MTLCounterSet> g_ts_set;
  static id<MTLBuffer> g_ts_scratch;
-@@ -1281,11 +1320,13 @@
+@@ -1282,11 +1321,13 @@
      sh_capture(m->key, ci->pCode, ci->codeSize);
      m->si = sh_find(m->key);
      @autoreleasepool {
@@ -81,7 +81,7 @@ diff --git a/dm/gfx/vk/hle_vk.m b/dm/gfx/vk/hle_vk.m
      else OLOG("CreateShaderModule %s", m->key);
      *out = m; return VK_SUCCESS;
  }
-@@ -1420,7 +1461,7 @@
+@@ -1421,7 +1462,7 @@
                      variant = [g_lib newFunctionWithName:[NSString stringWithFormat:@"vk_%s_d", si->metal]];
                  else if (dual && fn) {   // pipelines may be built on several threads
                      static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; pthread_mutex_lock(&mu);

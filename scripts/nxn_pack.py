@@ -1507,6 +1507,10 @@ def step_rewrite(exe_dir, mods, out, work, tid, force=False):
     # The rewritten module is kept beside the shader library cache under a key of its own inputs: the work folder is deleted
     # after a pack, so without it every run rewrote 85 s of main again (Brain Memory, 2026-11-09), and the files it makes are
     # tens of megabytes, not gigabytes.
+    # patch_nso.py picks a profile's matched rules (MATCH_FRAME_STEP, MATCH_STUBS, MATCH_CUTS) by basename(DM_GAME). Without
+    # it a game whose frame step is matched rather than registered per build -- Tears of the Kingdom's 60 fps step, render
+    # scale and variable frame rate -- was rewritten with none of them. Set before the cache key, which includes it.
+    os.environ['DM_GAME'] = str(tid)
     if not force and all(rewrite_complete(out, m) for m in mods):
         say('rewritten modules already there'); return
     out.mkdir(parents=True, exist_ok=True)
@@ -2453,7 +2457,8 @@ def env_for(rows, gdir=None):
     nninitStartup with nothing in the log to say why.
     """
     pairs = [('mem_reserve', 'DM_MEM_RESERVE'), ('mem_alias', 'DM_MEM_ALIAS'), ('mem_stack', 'DM_MEM_STACK'),
-             ('app_pool', 'DM_APP_POOL'), ('mem_used', 'DM_MEM_USED'), ('stdalloc_cap', 'DM_STDALLOC_CAP')]
+             ('app_pool', 'DM_APP_POOL'), ('mem_used', 'DM_MEM_USED'), ('stdalloc_cap', 'DM_STDALLOC_CAP'),
+             ('mem_alias_align', 'DM_MEM_ALIAS_ALIGN')]   # hle_svc.c: the alias region's base alignment (Spelunky 2: 4 GiB)
     lines = ['%s=%s' % (ev, one(rows, k)) for k, ev in pairs if one(rows, k)]
     ge = one(rows, 'game_env')
     if ge: lines.append('DM_GAME_ENV=' + ge)
