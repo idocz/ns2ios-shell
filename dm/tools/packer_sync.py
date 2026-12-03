@@ -41,7 +41,11 @@ def wanted(rel, keep):
 
 
 def normal(b):
-    return b.replace(b'\r\n', b'\n')
+    # Text only: a binary file (a .gz prewarm list, a prebuilt executable, a fixture) is copied byte for byte. Stripping
+    # \r\n out of a compressed file corrupted every pso_manifest.tsv.gz that happened to contain those two bytes (v0.0.0051).
+    try: b.decode('utf-8')
+    except UnicodeDecodeError: return b
+    return b if b'\0' in b else b.replace(b'\r\n', b'\n')
 
 
 def walk(root):
