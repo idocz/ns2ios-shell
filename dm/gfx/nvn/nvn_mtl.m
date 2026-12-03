@@ -27783,6 +27783,9 @@ static MTLViewport present_viewport(double pw, double ph, double dw, double dh) 
     double s = fmin(dw / pw, dh / ph), w = round(pw * s), h = round(ph * s);   // the size first: pw * s can land a hair over the canvas (1600 * 1710 / 1600 = 1710.0000000000002) and floor of half the negative rest put the picture at x = -1, its first column off the left edge
     MTLViewport vp = {floor((dw - w) / 2), floor((dh - h) / 2), w, h, 0, 1};
     if (fabs((dw / dh) / (pw / ph) - 1) < 0.01) vp = (MTLViewport){0, 0, dw, dh, 0, 1};
+    static int stretch = -1;   // DM_PICTURE_STRETCH=1 (DmLayout.h): the picture covers the whole canvas whatever its shape
+    if (stretch < 0) { const char *s = getenv("DM_PICTURE_STRETCH"); stretch = s && atoi(s) != 0; }
+    if (stretch && dw > dh) vp = (MTLViewport){0, 0, dw, dh, 0, 1};
     return vp;
 }
 // The shape the picture is shown in, whatever part of the texture it comes from. The Switch's compositor stretches a buffer's crop to the layer, so a crop only picks texels: Super

@@ -43,8 +43,12 @@ static inline CGRect dm_horizontal_division(CGRect b, CGRect division) {
     return CGRectMake(x, y, right - x, bottom - y);
 }
 
+// Stretch (DM_PICTURE_STRETCH=1, the launcher's "Stretch to screen"): the landscape picture takes the whole view, its shape bent to
+// the screen's (an iPhone's 19.5:9 against the game's 16:9: no black bars, about 20 % wider). nvn_mtl.m present_viewport does the same
+static inline BOOL dm_picture_stretch(void) { const char *s = getenv("DM_PICTURE_STRETCH"); return s && atoi(s) != 0; }
+
 static inline DmLayout dm_layout(CGRect b, UIEdgeInsets insets, BOOL partiallyOpen, CGRect division, CGFloat aspect) {
-    DmLayout l = { dm_aspect_fit(b, aspect), b, NO, NO, NO };
+    DmLayout l = { dm_picture_stretch() && b.size.width > b.size.height ? b : dm_aspect_fit(b, aspect), b, NO, NO, NO };
     if (CGRectIsEmpty(b)) return l;
     division = dm_horizontal_division(b, division);
     BOOL portrait = b.size.height > b.size.width;
