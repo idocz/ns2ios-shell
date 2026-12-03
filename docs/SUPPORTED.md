@@ -50,7 +50,7 @@ Generated from `dm/games/*/game.tsv` by `dm/tools/supported_list.py` — do not 
 | Batman: Arkham Knight | `0100ACD0163D0000` | 1.0.5 | 60 fps |
 | Bayonetta | `010076F0049A2000` | 1.1 |  |
 | Bayonetta 2 | `01007960049A0000` | 1.2 |  |
-| Bayonetta 3 | `01004A4010FEA000` | 1.2.0 |  |
+| Bayonetta 3 | `01004A4010FEA000` | 1.2.0 | 暂不支持 |
 | Bayonetta Origins: Cereza and the Lost Demon | `0100CF5010FEC000` | 1.0.0 |  |
 | Big Brain Academy: Brain vs. Brain | `0100620012D6E000` | 1.2.0 | handheld |
 | BioShock 2 Remastered | `01002620102C6000` | 1.0.2 | 60 fps |
@@ -118,7 +118,7 @@ Generated from `dm/games/*/game.tsv` by `dm/tools/supported_list.py` — do not 
 | DRAGON QUEST I & II HD-2D Remake | `0100D7C01F254000` | 1.0.2 | 60 fps |
 | DRAGON QUEST III HD-2D Remake | `01003E601E324000` | 1.1.2 | 60 fps |
 | DRAGON QUEST VII Reimagined | `0100A9D01C446000` | 1.2.0 | 60 fps |
-| DRAGON QUEST XI S: Echoes of an Elusive Age – Definitive Edition | `01006C300E9F0000` | 1.0.4 | 60 fps |
+| DRAGON QUEST XI S: Echoes of an Elusive Age – Definitive Edition | `01006C300E9F0000` | 1.0.4 | 60 fps · 暂不支持 |
 | EA SPORTS FC 27 | `0100C49025D3E000` | 1.8d.310c | 60 fps |
 | ENDER LILIES: Quietus of the Knights | `0100CCF012E9A000` | 1.1.5c |  |
 | ESP Ra.De. Ψ | `0100F9600E746000` | 1.4.1 |  |
@@ -129,7 +129,7 @@ Generated from `dm/games/*/game.tsv` by `dm/tools/supported_list.py` — do not 
 | Fate/stay night REMASTERED | `010023301E41C000` | 1.4.1 |  |
 | FIFA 23 Legacy Edition | `01001C8016B4E000` | 1.0.3（也可 1.0.0） |  |
 | FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition | `0100CE4010AAC000` | 1.0.3 | 60 fps |
-| FINAL FANTASY RESONANCE | `0100606026F12000` | 1.0.1 | 60 fps |
+| FINAL FANTASY RESONANCE | `0100606026F12000` | 1.0.1 | 60 fps · 暂不支持 |
 | FINAL FANTASY RESONANCE (Asian release) | `0100B8A026F14000` | 1.0.1 | 60 fps |
 | FINAL FANTASY TACTICS - The Ivalice Chronicles | `010038B015560000` | 1.4.0 |  |
 | FINAL FANTASY V | `0100AA201415C000` | 1.2.0_5 |  |
@@ -226,7 +226,7 @@ Generated from `dm/games/*/game.tsv` by `dm/tools/supported_list.py` — do not 
 | Oceanhorn | `01007D7001D0E000` | 1.0.1 |  |
 | Oceanhorn 2: Knights of the Lost Realm | `01006CB010840000` | 1.1 | 60 fps |
 | OCTOPATH TRAVELER | `010057D006492000` | 1.0.5 | 60 fps |
-| OCTOPATH TRAVELER 0 | `01005270232F2000` | 1.0.5 | 60 fps |
+| OCTOPATH TRAVELER 0 | `01005270232F2000` | 1.0.5 | 60 fps · 暂不支持 |
 | OCTOPATH TRAVELER II | `0100A3501946E000` | 1.1.1 | 60 fps |
 | Opus Magnum: Complete Edition | `0100BE1025DA8000` | 1.4.1 |  |
 | Orbitals | `040032B023CA4000` | 1.1.2.0 | 60 fps |
@@ -255,7 +255,7 @@ Generated from `dm/games/*/game.tsv` by `dm/tools/supported_list.py` — do not 
 | Pokémon Friends | `010008C01E742000` | 1.1.5 |  |
 | Pokémon LeafGreen Version | `010034D02340E000` | 1.0.0 |  |
 | Pokémon Legends: Arceus | `01001F5010DFA000` | 1.1.1 |  |
-| Pokémon Legends: Z-A | `0100F43008C44000` | 2.0.2 |  |
+| Pokémon Legends: Z-A | `0100F43008C44000` | 2.0.2 | 暂不支持 |
 | Pokémon Scarlet | `0100A3D008C5C000` | 1.0.0 |  |
 | Pokémon Shield | `01008DB008C2C000` | 1.3.2 |  |
 | Pokémon Shining Pearl | `010018E011D92000` | 1.3.0 | 60 fps |

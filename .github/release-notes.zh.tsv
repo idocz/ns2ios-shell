@@ -233,3 +233,4 @@ Revert the CI check against the base: the packer sync keeps the tree level with 
 Sync the docs upstream changed under the bot's sync	补同步上游在这期间改过的 5 篇文档（自动同步只覆盖打包器副本，不含 docs/）
 main.c: define dm_boot_tid above its first use	修编译：把日志用的 dm_boot_tid 定义移到首次使用之前（iOS 那边每个编译单元都会报隐式声明）
 Move the patch base to b9191435: Tears of the Kingdom uniform snapshots and variable frame rate	把补丁基准移到上游 b9191435（王国之泪：提交时的 uniform 快照修复缺失几何、可变帧率），按上游新代码重放 13 个冲突的补丁
+Put needs_mac_shaders back on the five Oodle/LZ5 profiles the base move synced over	补回基准迁移同步时被上游版本覆盖掉的 5 个 Oodle/LZ5 档案上的 needs_mac_shaders 键，支持列表相应恢复「需 Mac 一次」
