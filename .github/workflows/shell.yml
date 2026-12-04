@@ -302,6 +302,12 @@ jobs:
           if [ "$source" = upstream ]; then
             echo "::group::fetch upstream"
             git clone --depth 1 https://github.com/seedds/nxnative.git up
+            # This fork (idocz) builds the upstream commit its patches were made against (.shell-base.txt), not whatever main is
+            # now: upstream lands several commits a day and any of them can touch a patched line or add a file to sync, which
+            # failed every run between two rebases. Moving to a newer upstream is a deliberate rebase that updates .shell-base.txt.
+            BASE=$(tr -d '[:space:]' < fork/.shell-base.txt)
+            git -C up fetch --depth 1 origin "$BASE"
+            git -C up checkout -q FETCH_HEAD
             UP=$(git -C up rev-parse HEAD)
             echo "upstream commit $UP"
             # Before anything is copied onto it: every difference this fork has from upstream must be declared in
