@@ -153,11 +153,20 @@ static NSString *marker(NSArray<DmSrc *> *src) {
     if (n) tag = [tag stringByAppendingFormat:@"-%llux%llu", n, bytes];
     NSString *c = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
     long v = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion * 100 + NSProcessInfo.processInfo.operatingSystemVersion.minorVersion;
-    return [c stringByAppendingPathComponent:[NSString stringWithFormat:@"dm_shader_prep_%@_%ld.done", tag, v]];
+    return [c stringByAppendingPathComponent:[NSString stringWithFormat:@"dm_shader_prep_%@_%ld_opts1.done", tag, v]];   // _opts1: made with prep_options, so a page finished with options:nil runs again
 }
 // 要不要做：返回 1 = 已接手（显示进度页，做完调 done）；0 = 不用做（没源码着色器、上次已做完、或用户在设置里选了边玩边编）
 // Whether it needs to run: 1 = taken over (the page shows, done is called when it ends); 0 = nothing to do (no source shaders, done
 // last time, or the player chose "compile while playing" in the settings).
+// The options the game compiles source with (nvn_mtl.m src_compile_options): the system's shader cache is keyed on them, so a
+// compile with options:nil here (as this page did until 2026-12-04) warmed a cache the game never hit -- it compiled every shader
+// again while playing. Keep the two in step.
+static MTLCompileOptions *prep_options(void) {
+    MTLCompileOptions *o = [MTLCompileOptions new];
+    o.preserveInvariance = YES;
+    if (@available(iOS 18.0, *)) o.mathMode = MTLMathModeRelaxed;
+    return o;
+}
 int dm_shader_prep_begin(void (^done)(void)) {
     { const char *e = getenv("DM_SHADER_PREP");
       if (e && (!strcmp(e, "0") || !strcasecmp(e, "no") || !strcasecmp(e, "off"))) {
@@ -235,7 +244,7 @@ int dm_shader_prep_begin(void (^done)(void)) {
             dispatch_group_async(g, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ @autoreleasepool {
                 if (atomic_load(&stop)) { dispatch_semaphore_signal(sem); return; }
                 NSString *txt = text_of(s); NSError *e = nil;
-                id<MTLLibrary> l = txt ? [dev newLibraryWithSource:txt options:nil error:&e] : nil;   // 与游戏里建库用的是同一个调用、同样的参数：缓存才对得上 | the same call the game makes: only then does the cache match
+                id<MTLLibrary> l = txt ? [dev newLibraryWithSource:txt options:prep_options() error:&e] : nil;   // 与游戏里建库用的是同一个调用、同样的参数：缓存才对得上 | the same call the game makes: only then does the cache match
                 if (!l && atomic_fetch_add(&bad, 1) < 5) pl([NSString stringWithFormat:@"【红】着色器准备：%@ 编不过：%@", s.name, e.localizedDescription ?: @"读不了"]);
                 // 这个着色器以前被拒过管线：把它「输出声明成整数」的版本也编一遍（同一个调用、同样的文本，游戏里建库时缓存直接命中，不再卡）
                 // This shader had a pipeline refused before, so the version with those outputs declared integer is compiled here too:
@@ -246,7 +255,7 @@ int dm_shader_prep_begin(void (^done)(void)) {
                     char *w = dm_shader_learn_rewrite(cs, strlen(cs), lm, &on);
                     NSString *t2 = w ? [[NSString alloc] initWithBytes:w length:on encoding:NSUTF8StringEncoding] : nil;
                     free(w);
-                    NSError *e2 = nil; id<MTLLibrary> l2 = t2 ? [dev newLibraryWithSource:t2 options:nil error:&e2] : nil;
+                    NSError *e2 = nil; id<MTLLibrary> l2 = t2 ? [dev newLibraryWithSource:t2 options:prep_options() error:&e2] : nil;
                     if (!l2 && atomic_fetch_add(&bad, 1) < 5) pl([NSString stringWithFormat:@"【红】着色器准备：%@ 的整数输出版本编不过：%@", s.name, e2.localizedDescription ?: @"改写没做成"]);
                 }
                 int n = atomic_fetch_add(&fin, 1) + 1; if (n % 500 == 0) pl([NSString stringWithFormat:@"着色器准备：%d / %d，已用 %.0f 秒，温控档位 %ld", n, total, CFAbsoluteTimeGetCurrent() - t0, (long)NSProcessInfo.processInfo.thermalState]);
