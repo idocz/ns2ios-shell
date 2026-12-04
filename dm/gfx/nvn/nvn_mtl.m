@@ -9363,7 +9363,8 @@ static void shmap_read(void) {
     // game and every state of a profile's tables, so the stamp is what ties c1_full.tsv / cb_extent.tsv to these libraries: each names the inputs of the library it was made from
     NSData *stamp_data = msl_data([NSString stringWithFormat:@"%@/inputs.tsv", g_msl_dir]);
     NSString *stamp = stamp_data ? [[NSString alloc] initWithData:stamp_data encoding:NSUTF8StringEncoding] : nil, *st_game = nil, *st_inputs = nil;
-    for (NSString *ln in [stamp componentsSeparatedByString:@"\n"]) {
+    for (NSString *raw in [stamp componentsSeparatedByString:@"\n"]) {
+        NSString *ln = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];   // a stamp written on Windows ends its lines with \r
         NSArray *c = [ln componentsSeparatedByString:@"\t"];
         if (c.count == 2 && [c[0] isEqual:@"game"]) st_game = c[1]; else if (c.count == 2 && [c[0] isEqual:@"inputs"]) st_inputs = c[1];
     }
@@ -9663,6 +9664,18 @@ static int lib_copy_mode(void) {
 static int lib_copy_forced(void) { return lib_copy_mode() == 1; }
 static int lib_borrow(void) { int m = lib_copy_mode(); return m == 2 || (m == 0 && TARGET_OS_OSX); }
 static id<MTLLibrary> lib_from_slice(dispatch_data_t whole, const void *bytes, size_t off, size_t sz, NSError **err) {
+    // Source, not a library (a package made without Apple's compiler, nometal_run.py): compile it, as lib_from_map does. Upstream's
+    // whole-image path (2026-12) handed every entry to newLibraryWithData, so each shader failed "Invalid library file" and the
+    // picture stayed black while the game ran (this fork, 2026-12-04).
+    if (sz >= 4 && memcmp(bytes, "MTLB", 4) != 0) {
+        static _Atomic int said;
+        if (!atomic_exchange_explicit(&said, 1, memory_order_relaxed))
+            MLOG("shader libraries: this package holds Metal source, compiled on the device (the packing machine had no Metal compiler)");
+        NSString *src = [[NSString alloc] initWithBytes:bytes length:sz encoding:NSUTF8StringEncoding];
+        id<MTLLibrary> lib = src ? [g_dev newLibraryWithSource:src options:src_compile_options() error:err] : nil;
+        if (!lib && !src && err) *err = [NSError errorWithDomain:@"dm" code:1 userInfo:@{NSLocalizedDescriptionKey: @"not a compiled library and not readable source"}];
+        return lib;
+    }
     NSString *tag = lib_digest(bytes, sz);
     dispatch_data_t d = dispatch_data_create_subrange(whole, off, sz);
     if (!d) {
