@@ -268,7 +268,7 @@ static void library_cancelled(void) { if (g_root) dm_show_library((__bridge void
     if (self.fps) {   // the top row's free stretch: right of DmGamepad.m's L3 key (102 + 17 of its units from the safe edge), level with − / + (22 units down); u is its unit
         CGRect s = CGRectIntersection(layout.controls, UIEdgeInsetsInsetRect(b, gameInsets));
         CGFloat u = layout.separated ? MIN(MIN(s.size.height / 430.0, s.size.width / 700.0), 1.3) : MIN(b.size.height / 430.0, 1.3);
-        self.fps.frame = CGRectMake(floor(CGRectGetMinX(s) + 130 * u), floor(CGRectGetMinY(s) + 22 * u - 11), 64, 22);
+        self.fps.frame = CGRectMake(floor(CGRectGetMinX(s) + 130 * u), floor(CGRectGetMinY(s) + 22 * u - 11), 170, 22);   // wide enough for "60 fps · critical · 100%+" (this fork)
     }
 }
 - (void)showFPS:(BOOL)on {   // the frame-rate counter: DM_SHOW_FPS at Play, then the in-game menu
@@ -445,7 +445,17 @@ static UILabel *front_ios_fps_label(void) {
     __block uint64_t n0 = mtl_present_count(); __block double t0 = CACurrentMediaTime();
     [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) {
         (void)t; uint64_t n = mtl_present_count(); double now = CACurrentMediaTime();
-        if (now - t0 < 1.5) l.text = [NSString stringWithFormat:@"%.0f fps", (n - n0) / (now - t0)];   // a longer span is the time in the background: no reading
+        // With the frame rate: iOS's heat state (the only temperature reading an app gets: the one iOS slows the chip by) and the
+        // battery, coloured by heat -- green normal, yellow warm, orange hot (the host also holds 30 fps there), red critical (this fork)
+        static NSString *const heat[] = {@"normal", @"warm", @"hot", @"critical"};
+        NSInteger th = NSProcessInfo.processInfo.thermalState; if (th < 0 || th > 3) th = 0;
+        UIColor *const tint[] = {[UIColor colorWithRed:0.45 green:0.9 blue:0.45 alpha:1], [UIColor colorWithRed:1 green:0.85 blue:0.3 alpha:1],
+                                 [UIColor colorWithRed:1 green:0.55 blue:0.2 alpha:1], [UIColor colorWithRed:1 green:0.3 blue:0.3 alpha:1]};
+        UIDevice.currentDevice.batteryMonitoringEnabled = YES;
+        float bl = UIDevice.currentDevice.batteryLevel; UIDeviceBatteryState bs = UIDevice.currentDevice.batteryState;
+        NSString *bat = bl < 0 ? @"" : [NSString stringWithFormat:@" · %.0f%%%@", bl * 100, bs == UIDeviceBatteryStateCharging || bs == UIDeviceBatteryStateFull ? @"+" : @""];
+        if (now - t0 < 1.5) l.text = [NSString stringWithFormat:@"%.0f fps · %@%@", (n - n0) / (now - t0), heat[th], bat];   // a longer span is the time in the background: no reading
+        l.textColor = tint[th];
         n0 = n; t0 = now;
     }];
     LOG("front end: frame-rate counter on");
